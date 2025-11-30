@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Minesweeper</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        /* ゲーム中のUI */
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            display: none; /* ゲーム開始まで非表示 */
+        }
+        h1 {
+            margin: 0;
+            font-size: 24px;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+        }
+        .stat {
+            font-size: 18px;
+            margin-top: 5px;
+            color: #ccc;
+        }
+        #controls-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #888;
+            font-size: 14px;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px;
+            border-radius: 5px;
+            pointer-events: none;
+            display: none; /* ゲーム開始まで非表示 */
+        }
+        
+        /* 共通のスクリーン・ボタンスタイル */
+        .fullscreen-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(17, 17, 24, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            transition: opacity 0.3s;
+        }
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        
+        .title-text {
+            font-size: 60px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-shadow: 0 0 20px #00ffff;
+            color: white;
+            text-align: center;
+        }
+        .subtitle {
+            font-size: 24px;
+            color: #aaa;
+            margin-bottom: 40px;
+        }
+
+        .status-text {
+            font-size: 60px;
+            font-weight: bold;
+            margin-bottom: 30px;
+            text-transform: uppercase;
+            text-shadow: 0 0 20px currentColor;
+        }
+
+        .btn-container {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: 800px;
+        }
+
+        button {
+            padding: 15px 30px;
+            font-size: 18px;
+            border: none;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: transform 0.2s, box-shadow 0.2s;
+            min-width: 180px;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+        button:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+
+        /* 難易度別ボタン色 */
+        .btn-easy { background: linear-gradient(135deg, #00b09b, #96c93d); box-shadow: 0 0 10px rgba(150, 201, 61, 0.5); }
+        .btn-normal { background: linear-gradient(135deg, #00c6ff, #0072ff); box-shadow: 0 0 10px rgba(0, 114, 255, 0.5); }
+        .btn-hard { background: linear-gradient(135deg, #f857a6, #ff5858); box-shadow: 0 0 10px rgba(255, 88, 88, 0.5); }
+        /* 追加された難易度 */
+        .btn-very-hard { background: linear-gradient(135deg, #8E2DE2, #4A00E0); box-shadow: 0 0 15px rgba(138, 43, 226, 0.6); }
+        .btn-impossible { background: linear-gradient(135deg, #232526, #414345); border: 1px solid #ff3333; color: #ff3333; box-shadow: 0 0 20px rgba(255, 0, 0, 0.4); text-shadow: 0 0 5px red; }
+
+        .btn-restart { background: linear-gradient(45deg, #ffffff, #aaaaaa); color: black; margin-top: 20px;}
+
+        /* 爆発時のフラッシュ */
+        #flash-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 20;
+        }
+    </style>
+    <!-- Three.js Import Map -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <!-- ゲーム中UI -->
+    <div id="ui-layer">
+        <h1>3D MINESWEEPER</h1>
+        <div class="stat">DIFFICULTY: <span id="current-difficulty-display">-</span></div>
+        <div class="stat">MINES: <span id="bomb-count">0</span></div>
+        <div class="stat">TIME: <span id="timer">0</span></div>
+    </div>
+
+    <div id="controls-hint">
+        左クリック: 開く<br>
+        右クリック / Shift+クリック: フラグ<br>
+        ドラッグ: 視点回転<br>
+        ホイール: ズーム
+    </div>
+
+    <div id="flash-overlay"></div>
+
+    <!-- スタート画面 -->
+    <div id="start-screen" class="fullscreen-overlay">
+        <div class="title-text">3D MINESWEEPER</div>
+        <div class="subtitle">Select Difficulty</div>
+        <div class="btn-container">
+            <button class="btn-easy" onclick="window.startGame('EASY')">EASY<br><span style="font-size:12px">4x4x4 (10 Mines)</span></button>
+            <button class="btn-normal" onclick="window.startGame('NORMAL')">NORMAL<br><span style="font-size:12px">5x5x5 (25 Mines)</span></button>
+            <button class="btn-hard" onclick="window.startGame('HARD')">HARD<br><span style="font-size:12px">6x6x6 (60 Mines)</span></button>
+            <button class="btn-very-hard" onclick="window.startGame('VERY_HARD')">VERY HARD<br><span style="font-size:12px">8x8x8 (130 Mines)</span></button>
+            <button class="btn-impossible" onclick="window.startGame('IMPOSSIBLE')">IMPOSSIBLE<br><span style="font-size:12px">10x10x10 (300 Mines)</span></button>
+        </div>
+    </div>
+
+    <!-- ゲームオーバー画面 -->
+    <div id="game-over-screen" class="fullscreen-overlay hidden">
+        <div id="game-status-text" class="status-text">GAME OVER</div>
+        <button class="btn-restart" onclick="window.resetToTitle()">TITLE MENU</button>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- 難易度設定 ---
+        const DIFFICULTIES = {
+            EASY:       { size: 4, mines: 10, label: "EASY" },
+            NORMAL:     { size: 5, mines: 25, label: "NORMAL" },
+            HARD:       { size: 6, mines: 60, label: "HARD" },
+            VERY_HARD:  { size: 8, mines: 130, label: "VERY HARD" }, // 追加
+            IMPOSSIBLE: { size: 10, mines: 300, label: "IMPOSSIBLE" } // 追加
+        };
+
+        // --- 変数 (初期値は仮) ---
+        let currentSettings = DIFFICULTIES.NORMAL;
+        let GRID_SIZE = currentSettings.size;
+        let TOTAL_MINES = currentSettings.mines;
+        let CELL_SIZE = 1.0;
+        let CELL_SPACING = 0.1;
+        let TOTAL_CELLS = GRID_SIZE * GRID_SIZE * GRID_SIZE;
+
+        // --- 色定義 ---
+        const COLORS = {
+            HIDDEN: 0x445566,
+            HIDDEN_HOVER: 0x667788,
+            FLAGGED: 0xffaa00,
+            MINE: 0xff0000,
+            SAFE_BASE: 0xffffff
+        };
+
+        // --- グローバル変数 ---
+        let scene, camera, renderer, controls;
+        let raycaster, mouse;
+        let cells = []; 
+        let minesLeft = TOTAL_MINES;
+        let isGameOver = false;
+        let isGameRunning = false; // ゲーム中かどうか
+        let timeStart = 0;
+        let timerInterval;
+        let explosionParticles = [];
+        let isDragging = false;
+        let downTime = 0;
+        let shakeIntensity = 0;
+
+        // UI要素
+        const uiLayer = document.getElementById('ui-layer');
+        const controlsHint = document.getElementById('controls-hint');
+        const bombCountEl = document.getElementById('bomb-count');
+        const timerEl = document.getElementById('timer');
+        const diffDisplayEl = document.getElementById('current-difficulty-display');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const gameStatusText = document.getElementById('game-status-text');
+        const flashOverlay = document.getElementById('flash-overlay');
+
+        // グローバル関数として公開（HTMLボタンから呼ぶため）
+        window.startGame = function(difficultyKey) {
+            currentSettings = DIFFICULTIES[difficultyKey];
+            GRID_SIZE = currentSettings.size;
+            TOTAL_MINES = currentSettings.mines;
+            TOTAL_CELLS = GRID_SIZE * GRID_SIZE * GRID_SIZE;
+            
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            uiLayer.style.display = 'block';
+            controlsHint.style.display = 'block';
+
+            diffDisplayEl.innerText = currentSettings.label;
+
+            initGame();
+        };
+
+        window.resetToTitle = function() {
+            gameOverScreen.classList.add('hidden');
+            uiLayer.style.display = 'none';
+            controlsHint.style.display = 'none';
+            startScreen.classList.remove('hidden');
+            
+            // 背景用に簡単なシーンを表示しておく
+            isGameRunning = false;
+            // 爆発エフェクト削除
+            explosionParticles.forEach(p => scene.remove(p.mesh));
+            explosionParticles = [];
+            
+            // 背景用にグリッド再生成（軽めのやつ）
+            GRID_SIZE = 5; 
+            createGrid(true);
+            adjustCamera();
+        };
+
+        init();
+        animate();
+
+        function init() {
+            // シーンセットアップ
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x222233);
+            scene.fog = new THREE.FogExp2(0x222233, 0.03);
+
+            // カメラ (初期位置は仮)
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            // レンダラー
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // ライト
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            dirLight.position.set(10, 20, 10);
+            scene.add(dirLight);
+            const fillLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            fillLight.position.set(-10, -10, -5);
+            scene.add(fillLight);
+            const pointLight = new THREE.PointLight(0x00ffff, 0.8, 50);
+            pointLight.position.set(-5, -5, -5);
+            scene.add(pointLight);
+
+            // コントロール
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+
+            // インタラクション
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            window.addEventListener('resize', onWindowResize);
+            renderer.domElement.addEventListener('pointerdown', onPointerDown);
+            renderer.domElement.addEventListener('pointerup', onPointerUp);
+            renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            // バックグラウンド用に適当なグリッドを出しておく（ノーマル相当）
+            GRID_SIZE = 5;
+            createGrid(true); // true = デモモード（操作不可、ランダム回転とかさせてもいい）
+            adjustCamera();
+        }
+
+        function initGame() {
+            // リセット
+            isGameOver = false;
+            isGameRunning = true;
+            minesLeft = TOTAL_MINES;
+            bombCountEl.innerText = minesLeft;
+            timerEl.innerText = "0";
+            flashOverlay.style.opacity = 0;
+            
+            // 古いパーティクル削除
+            explosionParticles.forEach(p => scene.remove(p.mesh));
+            explosionParticles = [];
+
+            // グリッド生成
+            createGrid(false);
+            adjustCamera();
+            
+            // タイマー開始
+            clearInterval(timerInterval);
+            timeStart = Date.now();
+            timerInterval = setInterval(() => {
+                if(!isGameOver && isGameRunning) {
+                    const delta = Math.floor((Date.now() - timeStart) / 1000);
+                    timerEl.innerText = delta;
+                }
+            }, 1000);
+        }
+
+        function adjustCamera() {
+            // グリッドサイズに合わせてカメラ距離を調整
+            const distance = GRID_SIZE * 2.0 + 2;
+            camera.position.set(distance, distance, distance);
+            controls.target.set(0, 0, 0);
+            controls.update();
+        }
+
+        function createGrid(isDemo = false) {
+            // 既存のセルを削除
+            cells.forEach(c => {
+                scene.remove(c.mesh);
+                if(c.textMesh) scene.remove(c.textMesh);
+                if(c.contentMesh) scene.remove(c.contentMesh);
+            });
+            cells = [];
+
+            const geometry = new THREE.BoxGeometry(CELL_SIZE, CELL_SIZE, CELL_SIZE);
+            const offset = (GRID_SIZE - 1) * (CELL_SIZE + CELL_SPACING) / 2;
+
+            for(let x = 0; x < GRID_SIZE; x++) {
+                for(let y = 0; y < GRID_SIZE; y++) {
+                    for(let z = 0; z < GRID_SIZE; z++) {
+                        
+                        const material = new THREE.MeshStandardMaterial({
+                            color: COLORS.HIDDEN,
+                            roughness: 0.3,
+                            metalness: 0.1,
+                            transparent: true,
+                            opacity: 1
+                        });
+
+                        const mesh = new THREE.Mesh(geometry, material);
+                        
+                        const posX = x * (CELL_SIZE + CELL_SPACING) - offset;
+                        const posY = y * (CELL_SIZE + CELL_SPACING) - offset;
+                        const posZ = z * (CELL_SIZE + CELL_SPACING) - offset;
+
+                        mesh.position.set(posX, posY, posZ);
+                        
+                        mesh.userData = { idx: cells.length };
+                        scene.add(mesh);
+
+                        cells.push({
+                            x, y, z,
+                            mesh: mesh,
+                            isMine: false,
+                            isRevealed: false,
+                            isFlagged: false,
+                            neighborCount: 0,
+                            contentMesh: null
+                        });
+                    }
+                }
+            }
+
+            if(isDemo) return;
+
+            // 爆弾の配置
+            let placedMines = 0;
+            while(placedMines < TOTAL_MINES) {
+                const idx = Math.floor(Math.random() * TOTAL_CELLS);
+                if(!cells[idx].isMine) {
+                    cells[idx].isMine = true;
+                    placedMines++;
+                }
+            }
+
+            // 隣接数の計算
+            cells.forEach(cell => {
+                if(cell.isMine) return;
+                cell.neighborCount = countMines(cell.x, cell.y, cell.z);
+            });
+        }
+
+        function countMines(x, y, z) {
+            let count = 0;
+            for(let dx = -1; dx <= 1; dx++) {
+                for(let dy = -1; dy <= 1; dy++) {
+                    for(let dz = -1; dz <= 1; dz++) {
+                        if(dx === 0 && dy === 0 && dz === 0) continue;
+                        const nx = x + dx, ny = y + dy, nz = z + dz;
+                        if(isValid(nx, ny, nz)) {
+                            const neighbor = getCell(nx, ny, nz);
+                            if(neighbor.isMine) count++;
+                        }
+                    }
+                }
+            }
+            return count;
+        }
+
+        function getCell(x, y, z) {
+            return cells.find(c => c.x === x && c.y === y && c.z === z);
+        }
+
+        function isValid(x, y, z) {
+            return x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE && z >= 0 && z < GRID_SIZE;
+        }
+
+        // --- 入力処理 ---
+
+        function onPointerDown(event) {
+            isDragging = false;
+            downTime = Date.now();
+        }
+
+        function onPointerUp(event) {
+            if (Date.now() - downTime > 200) {
+                isDragging = true;
+                return;
+            }
+            if(isGameOver || !isGameRunning) return; // ゲーム中以外は反応しない
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const intersectableMeshes = cells
+                .filter(c => !c.isRevealed || (c.isRevealed && c.neighborCount > 0)) 
+                .map(c => c.mesh)
+                .filter(m => m.visible);
+
+            const intersects = raycaster.intersectObjects(intersectableMeshes);
+
+            if (intersects.length > 0) {
+                const mesh = intersects[0].object;
+                const cell = cells[mesh.userData.idx];
+
+                if (event.button === 2 || event.shiftKey) {
+                    toggleFlag(cell);
+                } else if (event.button === 0) {
+                    revealCell(cell);
+                }
+            }
+        }
+
+        function toggleFlag(cell) {
+            if(cell.isRevealed) return;
+
+            cell.isFlagged = !cell.isFlagged;
+            
+            if(cell.isFlagged) {
+                cell.mesh.material.color.setHex(COLORS.FLAGGED);
+                minesLeft--;
+            } else {
+                cell.mesh.material.color.setHex(COLORS.HIDDEN_HOVER);
+                minesLeft++;
+            }
+            bombCountEl.innerText = minesLeft;
+        }
+
+        function revealCell(cell) {
+            if(cell.isRevealed || cell.isFlagged) return;
+
+            cell.isRevealed = true;
+
+            if(cell.isMine) {
+                triggerExplosion(cell);
+                return;
+            }
+
+            updateCellVisuals(cell);
+
+            if(cell.neighborCount === 0) {
+                floodFill(cell.x, cell.y, cell.z);
+            }
+
+            checkWin();
+        }
+
+        function floodFill(x, y, z) {
+            for(let dx = -1; dx <= 1; dx++) {
+                for(let dy = -1; dy <= 1; dy++) {
+                    for(let dz = -1; dz <= 1; dz++) {
+                        if(dx===0 && dy===0 && dz===0) continue;
+                        const nx = x+dx, ny = y+dy, nz = z+dz;
+                        if(isValid(nx, ny, nz)) {
+                            const neighbor = getCell(nx, ny, nz);
+                            if(!neighbor.isRevealed && !neighbor.isFlagged) {
+                                revealCell(neighbor);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function updateCellVisuals(cell) {
+            cell.mesh.visible = false; 
+
+            if(cell.neighborCount > 0) {
+                const container = new THREE.Group();
+                container.position.copy(cell.mesh.position);
+                
+                const edges = new THREE.EdgesGeometry(cell.mesh.geometry);
+                const lineMaterial = new THREE.LineBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.3 });
+                const wireframe = new THREE.LineSegments(edges, lineMaterial);
+                container.add(wireframe);
+
+                const sprite = createTextSprite(cell.neighborCount.toString());
+                sprite.scale.set(0.8, 0.8, 0.8);
+                container.add(sprite);
+                
+                scene.add(container);
+                cell.contentMesh = container;
+            }
+        }
+
+        function createTextSprite(message) {
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.width = 256;
+            canvas.height = 256;
+
+            const colors = [
+                "", "#00FFFF", "#00FF00", "#FF4444", "#FFFF00", "#FF00FF", "#FFA500", "#FFC0CB", "#FFFFFF"
+            ];
+            const color = colors[parseInt(message)] || "white";
+
+            context.fillStyle = color;
+            context.font = "bold 160px 'Segoe UI', Arial";
+            context.textAlign = "center";
+            context.textBaseline = "middle";
+            context.strokeStyle = 'rgba(0,0,0,0.8)';
+            context.lineWidth = 8;
+            context.strokeText(message, 128, 128);
+            context.fillText(message, 128, 128);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const material = new THREE.SpriteMaterial({ map: texture, depthTest: true, depthWrite: false });
+            return new THREE.Sprite(material);
+        }
+
+        function checkWin() {
+            const revealedCount = cells.filter(c => c.isRevealed).length;
+            if(revealedCount === TOTAL_CELLS - TOTAL_MINES) {
+                gameOver(true);
+            }
+        }
+
+        function triggerExplosion(triggerCell) {
+            isGameOver = true;
+            isGameRunning = false;
+            clearInterval(timerInterval);
+
+            flashOverlay.style.transition = 'none';
+            flashOverlay.style.opacity = 0.8;
+            setTimeout(() => {
+                flashOverlay.style.transition = 'opacity 1s ease-out';
+                flashOverlay.style.opacity = 0;
+            }, 50);
+
+            shakeIntensity = 1.5;
+
+            cells.forEach(cell => {
+                if (!cell.mesh.visible && !cell.isMine) return; 
+
+                if(cell.isMine) {
+                    cell.mesh.material.color.setHex(0xff0000);
+                    cell.mesh.material.emissive = new THREE.Color(0xff5500);
+                    cell.mesh.visible = true; 
+                }
+
+                const direction = new THREE.Vector3().subVectors(cell.mesh.position, new THREE.Vector3(0,0,0)).normalize();
+                direction.x += (Math.random() - 0.5) * 0.5;
+                direction.y += (Math.random() - 0.5) * 0.5;
+                direction.z += (Math.random() - 0.5) * 0.5;
+                
+                const speed = 0.1 + Math.random() * 0.3;
+                const rotSpeed = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.2,
+                    (Math.random() - 0.5) * 0.2,
+                    (Math.random() - 0.5) * 0.2
+                );
+
+                explosionParticles.push({
+                    mesh: cell.mesh,
+                    velocity: direction.multiplyScalar(speed),
+                    rotSpeed: rotSpeed
+                });
+
+                if(cell.contentMesh) scene.remove(cell.contentMesh);
+            });
+
+            gameOver(false);
+        }
+
+        function gameOver(win) {
+            isGameOver = true;
+            isGameRunning = false;
+            clearInterval(timerInterval);
+            
+            gameStatusText.innerText = win ? "YOU WIN!" : "GAME OVER";
+            gameStatusText.style.color = win ? "#00ff00" : "#ff0000";
+            
+            setTimeout(() => {
+                gameOverScreen.classList.remove('hidden');
+            }, 1000);
+        }
+
+        // --- アニメーション ---
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (controls) controls.update();
+
+            // デモ画面（スタート画面）での自動回転
+            if(!isGameRunning && !isGameOver && startScreen.classList.contains('hidden') === false) {
+                 // 背景でゆっくり回す
+                 scene.rotation.y += 0.002;
+                 scene.rotation.x += 0.001;
+            } else {
+                 // ゲーム中はリセット
+                 if(scene.rotation.x !== 0) scene.rotation.set(0,0,0);
+            }
+
+            if(!isGameOver && !isDragging && isGameRunning) {
+                raycaster.setFromCamera(mouse, camera);
+                const intersectable = cells.filter(c => c.mesh.visible).map(c=>c.mesh);
+                const intersects = raycaster.intersectObjects(intersectable);
+
+                cells.forEach(c => {
+                    if(!c.isRevealed && !c.isFlagged && c.mesh.visible) {
+                        c.mesh.material.color.setHex(COLORS.HIDDEN);
+                    }
+                });
+
+                if(intersects.length > 0) {
+                    const obj = intersects[0].object;
+                    const cell = cells[obj.userData.idx];
+                    if(!cell.isRevealed && !cell.isFlagged) {
+                        obj.material.color.setHex(COLORS.HIDDEN_HOVER);
+                    }
+                }
+            }
+
+            if(explosionParticles.length > 0) {
+                explosionParticles.forEach(p => {
+                    p.mesh.position.add(p.velocity);
+                    p.mesh.rotation.x += p.rotSpeed.x;
+                    p.mesh.rotation.y += p.rotSpeed.y;
+                    p.mesh.rotation.z += p.rotSpeed.z;
+                });
+            }
+
+            if(shakeIntensity > 0) {
+                const shakeX = (Math.random() - 0.5) * shakeIntensity;
+                const shakeY = (Math.random() - 0.5) * shakeIntensity;
+                const shakeZ = (Math.random() - 0.5) * shakeIntensity;
+                camera.position.add(new THREE.Vector3(shakeX, shakeY, shakeZ));
+                
+                shakeIntensity *= 0.9;
+                if(shakeIntensity < 0.01) shakeIntensity = 0;
+            }
+
+            if(renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+    </script>
+</body>
+</html>
